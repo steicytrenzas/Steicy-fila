@@ -6,8 +6,8 @@
 // "service_role" o "secret" key.
 // =========================================================
 window.STEICY_CONFIG = {
-  SUPABASE_URL: 'https://TU-PROYECTO.supabase.co',
-  SUPABASE_ANON_KEY: 'TU-ANON-O-PUBLISHABLE-KEY',
+  SUPABASE_URL: 'https://ppuqdpllpmwjvewmqtrf.supabase.co',
+  SUPABASE_ANON_KEY: 'sb_publishable_ma_bk-6Arz9fM0ZNwHXHSw_DmzQF9Y4',
   NEGOCIO: 'Steicy Trenzas',
   DIRECCION: 'Av. México #121, Buenos Aires'
 };
