@@ -22,7 +22,7 @@ Las clientas escanean un QR en el local, toman su turno y ven en su celular cuá
 1. Crea una cuenta gratis en [supabase.com](https://supabase.com) y un proyecto nuevo (región **East US**, la más cercana a RD). Guarda bien la contraseña de la base de datos.
 2. Ve a **SQL Editor → New query**, pega todo el contenido de `supabase/schema.sql` y dale **Run**. Debe decir "Success".
 3. Ve a **Authentication → Sign In / Providers** y **desactiva "Allow new users to sign up"**. Esto es obligatorio: así nadie más puede crearse una cuenta y entrar al panel.
-4. Ve a **Authentication → Users → Add user → Create new user**. Pon el correo y la contraseña de Steicy y marca **Auto Confirm User**.
+4. Ve a **Authentication → Users → Add user → Create new user**. En correo pon exactamente el `PANEL_EMAIL` de `config.js` (`panel@steicytrenzas.com`), elige la contraseña de Steicy y marca **Auto Confirm User**. En el panel Steicy solo escribe esa contraseña. Si la olvida, se cambia aquí mismo en Supabase.
 5. Ve a **Project Settings → API Keys** (o **API**) y copia la **Project URL** y la **anon / publishable key**.
    No copies la **service_role / secret key**: esa nunca va en el código.
 
@@ -37,7 +37,7 @@ Abre `config.js` y reemplaza `https://TU-PROYECTO.supabase.co` y `TU-ANON-O-PUBL
 5. En Supabase, en **Authentication → URL Configuration**, pon ese link como **Site URL**.
 
 ### 4. Probar antes de entregar
-- [ ] Abre `…/steicy-fila/panel.html` y entra con el usuario de Steicy.
+- [ ] Abre `…/steicy-fila/panel.html` y entra con la contraseña de Steicy.
 - [ ] En **Pagos**, agrega una cuenta y sube el QR de pago.
 - [ ] Desde otro celular, abre `…/steicy-fila/` y toma un turno con tu WhatsApp.
 - [ ] En el panel, toca **Avisar**: debe abrir WhatsApp con el mensaje escrito.

@@ -18,7 +18,7 @@
 <script src="assets/app.js"></script>
 <script>
 {
-const { sb, esc, pad, fmt, today, waLink, ampm, baseUrl, logoHTML, notConfigured, toast, copy } = window.F2;
+const { CFG, sb, esc, pad, fmt, today, waLink, ampm, baseUrl, logoHTML, notConfigured, toast, copy } = window.F2;
 const app = document.getElementById('app');
 const BANKS = ['Banreservas', 'Banco Popular', 'BHD', 'Scotiabank', 'APAP', 'Banco Santa Cruz', 'Promerica', 'Banesco', 'Asociación Cibao', 'Otro'];
 let tab = 'fila', tickets = [], services = [], banks = [], settings = null, clients = null, timer = null;
@@ -33,8 +33,8 @@ const waBtn = (phone, text, lbl) => { const l = waLink(phone, text); return l ? 
 // ---------- Login ----------
 function renderLogin(msg) {
   stopPolling();
-  app.innerHTML = logoHTML() + `<form id="login"><h2>Panel de Steicy</h2><p class="note">Entra con tu correo y contraseña.</p>
-    <label class="f" for="em">Correo</label><input class="inp" id="em" name="em" type="email" autocomplete="username" required>
+  app.innerHTML = logoHTML() + `<form id="login"><h2>Panel de Steicy</h2><p class="note">Escribe tu contraseña para entrar.</p>
+    <input type="text" name="usuario" value="${esc(CFG.PANEL_EMAIL || '')}" autocomplete="username" hidden>
     <label class="f" for="pw">Contraseña</label><input class="inp" id="pw" name="pw" type="password" autocomplete="current-password" required>
     <button class="btn" type="submit">Entrar</button><p class="err" id="err">${esc(msg || '')}</p></form>`;
 }
@@ -171,8 +171,8 @@ document.addEventListener('submit', async e => {
   e.preventDefault();
   const f = e.target, d = new FormData(f);
   if (f.id === 'login') {
-    const { error } = await sb.auth.signInWithPassword({ email: String(d.get('em')).trim(), password: String(d.get('pw')) });
-    if (error) { f.querySelector('#err').textContent = 'Correo o contraseña incorrectos.'; return; }
+    const { error } = await sb.auth.signInWithPassword({ email: String(CFG.PANEL_EMAIL || '').trim(), password: String(d.get('pw')) });
+    if (error) { f.querySelector('#err').textContent = 'Contraseña incorrecta.'; return; }
     await refresh(); startPolling();
   } else if (f.id === 'walkin') {
     const nm = String(d.get('nm') || '').trim(); if (!nm) { toast('Escribe el nombre'); return; }
