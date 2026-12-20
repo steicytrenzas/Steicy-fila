@@ -31,12 +31,30 @@ const msgBack = n => `Hola ${n}, te escribe Steicy Trenzas. ¿Ya te toca renovar
 const waBtn = (phone, text, lbl) => { const l = waLink(phone, text); return l ? `<a class="mini wa" href="${esc(l)}" target="_blank" rel="noopener">${lbl}</a>` : ''; };
 
 // ---------- Login ----------
-function renderLogin(msg) {
+// Usuario fijo "Steicy Trenzas". La primera vez ella elige su contraseña (función panel-setup de Supabase).
+const panelSetup = async body => {
+  const { data, error } = await sb.functions.invoke('panel-setup', { body });
+  if (error && error.context && error.context.json) { try { return await error.context.json(); } catch (_) {} }
+  return error ? { error: 'red' } : data;
+};
+const userRow = `<label class="f">Usuario</label><input class="inp" value="Steicy Trenzas" readonly tabindex="-1">
+    <input type="text" name="usuario" value="${esc(CFG.PANEL_EMAIL || '')}" autocomplete="username" hidden>`;
+async function renderLogin(msg) {
   stopPolling();
+  app.innerHTML = logoHTML() + '<p class="note">Cargando…</p>';
+  const st = await panelSetup({ accion: 'estado' });
+  if (st && st.configurada === false) {
+    app.innerHTML = logoHTML() + `<form id="setup"><h2>Panel de Steicy</h2><p class="note">Es tu primera vez. Escribe la contraseña que vas a usar siempre para entrar (mínimo 8 letras o números).</p>
+    ${userRow}
+    <label class="f" for="pw">Contraseña nueva</label><input class="inp" id="pw" name="pw" type="password" autocomplete="new-password" minlength="8" required>
+    <label class="f" for="pw2">Repítela</label><input class="inp" id="pw2" name="pw2" type="password" autocomplete="new-password" minlength="8" required>
+    <button class="btn" type="submit">Guardar y entrar</button><p class="err" id="err">${esc(msg || '')}</p></form>`;
+    return;
+  }
   app.innerHTML = logoHTML() + `<form id="login"><h2>Panel de Steicy</h2><p class="note">Escribe tu contraseña para entrar.</p>
-    <input type="text" name="usuario" value="${esc(CFG.PANEL_EMAIL || '')}" autocomplete="username" hidden>
+    ${userRow}
     <label class="f" for="pw">Contraseña</label><input class="inp" id="pw" name="pw" type="password" autocomplete="current-password" required>
-    <button class="btn" type="submit">Entrar</button><p class="err" id="err">${esc(msg || '')}</p></form>`;
+    <button class="btn" type="submit">Entrar</button><p class="err" id="err">${esc(msg || (st && st.error ? 'No se pudo revisar la conexión. Si no puedes entrar, recarga la página.' : ''))}</p></form>`;
 }
 
 // ---------- Datos ----------
@@ -170,7 +188,21 @@ document.addEventListener('click', async e => {
 document.addEventListener('submit', async e => {
   e.preventDefault();
   const f = e.target, d = new FormData(f);
-  if (f.id === 'login') {
+  if (f.id === 'setup') {
+    const pw = String(d.get('pw')), err = f.querySelector('#err'), btn = f.querySelector('button');
+    if (pw.length < 8) { err.textContent = 'La contraseña debe tener al menos 8 caracteres.'; return; }
+    if (pw !== String(d.get('pw2'))) { err.textContent = 'Las dos contraseñas no son iguales.'; return; }
+    btn.disabled = true; err.textContent = '';
+    const r = await panelSetup({ accion: 'crear', password: pw });
+    if (!r || !r.ok) {
+      btn.disabled = false;
+      if (r && r.error === 'ya_configurada') { renderLogin('La contraseña ya fue creada. Escríbela para entrar.'); return; }
+      err.textContent = 'No se pudo guardar. Revisa tu internet e inténtalo otra vez.'; return;
+    }
+    const { error } = await sb.auth.signInWithPassword({ email: String(CFG.PANEL_EMAIL || '').trim(), password: pw });
+    if (error) { renderLogin('Contraseña guardada. Escríbela para entrar.'); return; }
+    await refresh(); startPolling();
+  } else if (f.id === 'login') {
     const { error } = await sb.auth.signInWithPassword({ email: String(CFG.PANEL_EMAIL || '').trim(), password: String(d.get('pw')) });
     if (error) { f.querySelector('#err').textContent = 'Contraseña incorrecta.'; return; }
     await refresh(); startPolling();
