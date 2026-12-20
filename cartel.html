@@ -1,0 +1,59 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Cartel QR · Steicy Trenzas</title>
+<meta name="robots" content="noindex">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Pinyon+Script&family=Outfit:wght@400;600;700;800&display=swap" rel="stylesheet">
+<style>
+@page{size:letter;margin:0}
+*{box-sizing:border-box}
+body{margin:0;background:#ddd;font-family:Outfit,system-ui,sans-serif;-webkit-print-color-adjust:exact;print-color-adjust:exact}
+.bar{max-width:8.5in;margin:16px auto;display:flex;gap:10px;justify-content:center}
+.bar button{min-height:46px;padding:0 20px;border-radius:12px;border:0;background:#f2a7c3;color:#1b0a12;font:600 16px Outfit,sans-serif;cursor:pointer}
+.sheet{width:8.5in;height:11in;margin:0 auto 24px;background:#140d11;color:#f6e9ee;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;padding:.7in;gap:.28in}
+.logo{display:flex;align-items:baseline;gap:12px}
+.logo .s{font-family:'Pinyon Script',cursive;font-size:96px;line-height:1;color:#f2a7c3}
+.logo .t{font-family:'Pinyon Script',cursive;font-size:52px;color:#c9a46a}
+h1{font-size:54px;line-height:1.05;margin:0;font-weight:800}
+.sub{font-size:22px;color:#c9adb9;margin:0}
+#qr{background:#fff;padding:22px;border-radius:28px;line-height:0;border:6px solid #f2a7c3}
+.steps{display:grid;grid-template-columns:repeat(3,1fr);gap:18px;width:100%;margin-top:.1in}
+.steps div{border-top:3px solid #f2a7c3;padding-top:10px;font-size:18px;text-align:left}
+.steps b{display:block;font-size:22px;color:#f2a7c3}
+.foot{font-size:18px;color:#c9adb9}
+@media print{body{background:#140d11}.bar{display:none}.sheet{margin:0}}
+@media screen and (max-width:8.6in){.sheet{zoom:.45}}
+</style>
+</head>
+<body>
+<div class="bar"><button onclick="window.print()">Imprimir o guardar PDF</button></div>
+<div class="sheet">
+  <div class="logo"><span class="s">Steicy</span><span class="t">Trenzas</span></div>
+  <h1>Toma tu turno aquí</h1>
+  <p class="sub">Sin cuaderno y sin esperar parada</p>
+  <div id="qr"></div>
+  <div class="steps">
+    <div><b>1. Escanea</b>Abre la cámara de tu celular y apunta al código.</div>
+    <div><b>2. Anótate</b>Pon tu nombre, tu WhatsApp y el estilo que quieres.</div>
+    <div><b>3. Espera tranquila</b>Ves cuántas personas faltan y te avisamos por WhatsApp.</div>
+  </div>
+  <p class="foot" id="foot">Solo para personas en el local · Recibimos hasta las 2:00 p. m.</p>
+</div>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.119.2/dist/umd/supabase.js"></script>
+<script src="config.js"></script>
+<script src="assets/app.js"></script>
+<script>
+{
+const { sb, ampm, baseUrl } = window.F2;
+try { new QRCode(document.getElementById('qr'), { text: baseUrl(), width: 340, height: 340, colorDark: '#140d11', colorLight: '#ffffff', correctLevel: QRCode.CorrectLevel.H }); } catch (_) {}
+if (sb) sb.from('settings').select('close_time').eq('id', 1).single().then(({ data }) => {
+  if (data) document.getElementById('foot').textContent = 'Solo para personas en el local · Recibimos hasta las ' + ampm(data.close_time);
+});
+}
+</script>
+</body>
+</html>

@@ -1,0 +1,232 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Panel · Steicy Trenzas</title>
+<meta name="theme-color" content="#140d11">
+<meta name="robots" content="noindex">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Pinyon+Script&family=Outfit:wght@400;600;700;800&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="assets/style.css">
+</head>
+<body>
+<main class="wrap" id="app"><p class="note">Cargando…</p></main>
+
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.119.2/dist/umd/supabase.js"></script>
+<script src="config.js"></script>
+<script src="assets/app.js"></script>
+<script>
+{
+const { sb, esc, pad, fmt, today, waLink, ampm, baseUrl, logoHTML, notConfigured, toast, copy } = window.F2;
+const app = document.getElementById('app');
+const BANKS = ['Banreservas', 'Banco Popular', 'BHD', 'Scotiabank', 'APAP', 'Banco Santa Cruz', 'Promerica', 'Banesco', 'Asociación Cibao', 'Otro'];
+let tab = 'fila', tickets = [], services = [], banks = [], settings = null, clients = null, timer = null;
+
+const svcLabel = id => (services.find(s => s.id === id) || {}).label || id;
+const svcMin = id => (services.find(s => s.id === id) || {}).minutes || 60;
+const msgNear = (t, k) => `Hola ${t.name}, te escribe Steicy Trenzas. Faltan ${k} persona${k === 1 ? '' : 's'} para tu turno #${pad(t.num)}. Ve acercándote al local.`;
+const msgNow = t => `Hola ${t.name}, te escribe Steicy Trenzas. ¡Te toca! Tu turno #${pad(t.num)} ya está listo, pasa a la silla.`;
+const msgBack = n => `Hola ${n}, te escribe Steicy Trenzas. ¿Ya te toca renovar tus trenzas? Escríbeme y te digo qué días tengo disponibles.`;
+const waBtn = (phone, text, lbl) => { const l = waLink(phone, text); return l ? `<a class="mini wa" href="${esc(l)}" target="_blank" rel="noopener">${lbl}</a>` : ''; };
+
+// ---------- Login ----------
+function renderLogin(msg) {
+  stopPolling();
+  app.innerHTML = logoHTML() + `<form id="login"><h2>Panel de Steicy</h2><p class="note">Entra con tu correo y contraseña.</p>
+    <label class="f" for="em">Correo</label><input class="inp" id="em" name="em" type="email" autocomplete="username" required>
+    <label class="f" for="pw">Contraseña</label><input class="inp" id="pw" name="pw" type="password" autocomplete="current-password" required>
+    <button class="btn" type="submit">Entrar</button><p class="err" id="err">${esc(msg || '')}</p></form>`;
+}
+
+// ---------- Datos ----------
+async function loadAll() {
+  const [t, s, b, st] = await Promise.all([
+    sb.from('tickets').select('*').eq('day', today()).order('num'),
+    sb.from('services').select('*').order('sort'),
+    sb.from('bank_accounts').select('*').order('sort').order('id'),
+    sb.from('settings').select('*').eq('id', 1).single()
+  ]);
+  if (t.error && /JWT|auth/i.test(t.error.message)) { renderLogin('Tu sesión venció. Entra de nuevo.'); return false; }
+  tickets = t.data || []; services = s.data || []; banks = b.data || []; settings = st.data;
+  return true;
+}
+async function refresh() { if (await loadAll()) render(); }
+function startPolling() { stopPolling(); timer = setInterval(() => { if (tab === 'fila' && !document.hidden) refresh(); }, 5000); }
+function stopPolling() { if (timer) clearInterval(timer); timer = null; }
+
+// ---------- Vistas ----------
+function tabsHTML() {
+  const T = [['fila', 'Fila'], ['clientas', 'Clientas'], ['servicios', 'Servicios'], ['pagos', 'Pagos'], ['ajustes', 'Ajustes']];
+  return `<div class="tabs" role="tablist">${T.map(([k, l]) => `<button role="tab" data-tab="${k}" aria-selected="${tab === k}">${l}</button>`).join('')}</div>`;
+}
+
+function viewFila() {
+  const cur = tickets.find(t => t.status === 'serving');
+  const q = tickets.filter(t => t.status === 'waiting');
+  const done = tickets.filter(t => t.status === 'done').length;
+  const curLeft = cur ? svcMin(cur.service_id) / 2 : 0;
+  let acc = curLeft;
+  const rows = q.length ? q.map((t, i) => {
+    const before = acc; acc += svcMin(t.service_id);
+    const ahead = i + (cur ? 1 : 0);
+    return `<div class="row"><span class="n">${pad(t.num)}</span><div><div class="nm">${esc(t.name)}</div><div class="small">${esc(svcLabel(t.service_id))} · pasa en ~${fmt(before)}</div></div><div class="acts">${ahead <= 2 ? waBtn(t.phone, msgNear(t, ahead), 'Avisar') : ''}<button class="mini" data-rm="${t.id}">No está</button></div></div>`;
+  }).join('') : '<div class="empty">Nadie esperando.</div>';
+  const closed = !settings.is_open;
+  const opts = services.filter(s => s.active).map(s => `<option value="${esc(s.id)}">${esc(s.label)}</option>`).join('');
+  return `<div class="stats"><div><b>${q.length}</b><span>en fila</span></div><div><b>${done}</b><span>atendidas hoy</span></div><div><b>${fmt(acc)}</b><span>de trabajo</span></div></div>
+    ${closed ? '<p class="note" style="margin:12px 0 0">La fila está <b>cerrada</b>. Ábrela en Ajustes.</p>' : `<p class="small" style="margin:10px 0 0">Recibe turnos hasta las ${esc(ampm(settings.close_time))}${settings.auto_close ? ' (cierre automático)' : ''}.</p>`}
+    <div class="chair"><div class="small">En la silla</div>${cur ? `<div class="who">#${pad(cur.num)} ${esc(cur.name)}</div><div class="small">${esc(svcLabel(cur.service_id))}</div><div style="margin-top:10px">${waBtn(cur.phone, msgNow(cur), 'Avisar por WhatsApp que le toca')}</div>` : '<div class="who">Silla libre</div>'}
+      <button class="btn" data-act="next" ${!cur && !q.length ? 'disabled' : ''}>${cur ? 'Terminar y llamar siguiente' : 'Llamar siguiente'}</button></div>
+    <h3>Esperando</h3>${rows}
+    <div class="sec"><h3>Anotar a alguien sin celular</h3><form id="walkin" class="grid2"><input class="inp" name="nm" placeholder="Nombre" aria-label="Nombre" maxlength="40"><select class="inp" name="sv" aria-label="Servicio">${opts}</select><input class="inp full" name="tel" type="tel" placeholder="WhatsApp (opcional)" aria-label="WhatsApp (opcional)"><button class="mini on full" type="submit">Anotar</button></form></div>`;
+}
+
+async function viewClientas() {
+  if (!clients) {
+    const { data } = await sb.from('tickets').select('name,phone,created_at,service_id').not('phone', 'is', null).order('created_at', { ascending: false }).limit(2000);
+    const map = new Map();
+    (data || []).forEach(r => { const m = map.get(r.phone); if (m) m.visits++; else map.set(r.phone, { name: r.name, phone: r.phone, last: r.created_at, service: r.service_id, visits: 1 }); });
+    clients = [...map.values()];
+  }
+  const df = d => new Date(d).toLocaleDateString('es-DO', { day: 'numeric', month: 'short', year: 'numeric' });
+  const rows = clients.length ? clients.map(c => `<div class="row"><span class="n" style="font-size:14px">${c.visits}×</span><div><div class="nm">${esc(c.name)}</div><div class="small">${esc(c.phone)} · última vez ${esc(df(c.last))} · ${esc(svcLabel(c.service))}</div></div><div class="acts">${waBtn(c.phone, msgBack(c.name), 'Escribirle')}</div></div>`).join('') : '<div class="empty">Todavía no hay clientas con WhatsApp.</div>';
+  return `<h3>Tus clientas (${clients.length})</h3><p class="note">Todas las que han tomado turno con su WhatsApp. Escríbeles cuando les toque el retoque.</p><button class="mini" data-act="csv">Copiar lista (para Excel)</button><div style="margin-top:10px">${rows}</div>`;
+}
+
+function viewServicios() {
+  const rows = services.map(s => `<form class="box svc" data-id="${esc(s.id)}"><div class="grid2">
+      <input class="inp full" name="label" value="${esc(s.label)}" aria-label="Nombre del servicio" maxlength="60">
+      <label class="small">Minutos<input class="inp" name="minutes" type="number" min="5" max="600" value="${s.minutes}"></label>
+      <label class="small">Disponible hasta (opcional)<input class="inp" name="until" type="date" value="${esc(s.available_until || '')}"></label>
+      <label class="chk full" style="margin:4px 0"><input type="checkbox" name="active" ${s.active ? 'checked' : ''}><span>Se muestra a las clientas</span></label>
+      <button class="mini on full" type="submit">Guardar</button></div></form>`).join('');
+  return `<h3>Servicios y tiempos</h3><p class="note">Los minutos se usan para calcular la espera que ve la clienta.</p>${rows}
+    <div class="sec"><h3>Agregar servicio</h3><form id="newsvc" class="grid2"><input class="inp" name="label" placeholder="Ej. Box braids" aria-label="Nombre" maxlength="60"><input class="inp" name="minutes" type="number" min="5" max="600" placeholder="Minutos" aria-label="Minutos"><button class="mini on full" type="submit">Agregar</button></form></div>`;
+}
+
+function viewPagos() {
+  const acc = banks.length ? banks.map(b => `<div class="row"><span class="n" style="font-size:14px">${esc(b.bank.slice(0, 3))}</span><div><div class="nm">${esc(b.bank)} · ${esc(b.account_type)}</div><div class="small">${esc(b.number)} · ${esc(b.holder)}</div></div><button class="mini" data-rmbank="${b.id}">Quitar</button></div>`).join('') : '<div class="empty">Todavía no hay cuentas.</div>';
+  return `<h3>Cuentas para transferencias</h3><p class="note">Las clientas las ven en su ticket para pagar.</p>${acc}
+    <form id="bank" class="grid2" style="margin-top:10px"><select class="inp" name="bank" aria-label="Banco">${BANKS.map(b => `<option>${b}</option>`).join('')}</select><select class="inp" name="type" aria-label="Tipo de cuenta"><option>Ahorro</option><option>Corriente</option></select><input class="inp" name="num" inputmode="numeric" placeholder="Número de cuenta" aria-label="Número de cuenta"><input class="inp" name="holder" placeholder="Titular" aria-label="Titular" maxlength="60"><button class="mini on full" type="submit">Agregar cuenta</button></form><p class="err" id="berr"></p>
+    <div class="sec"><h3>QR de pago</h3><p class="note">Sube la imagen del QR de tu banco o app de pagos. Sale en el ticket de la clienta.</p>
+    ${settings.qr_url ? `<img class="qr" src="${esc(settings.qr_url)}" alt="Tu QR de pago">` : ''}
+    <div class="acts" style="justify-content:flex-start"><label class="mini on" style="cursor:pointer">${settings.qr_url ? 'Cambiar QR' : 'Subir QR'}<input type="file" accept="image/*" id="qrin" hidden></label>${settings.qr_url ? '<button class="mini" data-act="rmqr">Quitar QR</button>' : ''}</div></div>`;
+}
+
+function viewAjustes() {
+  const u = baseUrl();
+  return `<h3>La fila</h3>
+    <button class="btn ${settings.is_open ? 'ghost' : ''}" data-act="toggle">${settings.is_open ? 'Cerrar la fila ahora' : 'Abrir la fila'}</button>
+    <form id="hours" class="box"><label class="chk" style="margin-top:0"><input type="checkbox" name="auto" ${settings.auto_close ? 'checked' : ''}><span>Cerrar sola todos los días a la hora de abajo</span></label>
+      <label class="f" for="ct">Hora de cierre</label><input class="inp" id="ct" name="ct" type="time" value="${esc(settings.close_time.slice(0, 5))}">
+      <button class="mini on" type="submit" style="margin-top:12px">Guardar</button></form>
+    <div class="sec"><h3>Enlaces</h3>
+      <div class="box"><div class="small">Link para las clientas</div><div style="overflow-wrap:anywhere;font-weight:600">${esc(u)}</div><div class="acts" style="justify-content:flex-start;margin-top:8px"><button class="mini" data-copytxt="${esc(u)}">Copiar</button></div></div>
+      <a class="btn ghost" href="cartel.html" target="_blank" rel="noopener">Imprimir cartel con el QR</a>
+      <a class="btn ghost" href="pantalla.html" target="_blank" rel="noopener">Abrir pantalla del local (TV o tablet)</a></div>
+    <div class="sec"><button class="btn ghost" data-act="logout">Cerrar sesión</button></div>`;
+}
+
+async function render() {
+  const head = logoHTML() + tabsHTML();
+  let body = '';
+  if (tab === 'fila') body = viewFila();
+  else if (tab === 'clientas') body = await viewClientas();
+  else if (tab === 'servicios') body = viewServicios();
+  else if (tab === 'pagos') body = viewPagos();
+  else body = viewAjustes();
+  // Conserva lo que se está escribiendo en el formulario de "Anotar"
+  const keep = document.activeElement && document.activeElement.form && document.activeElement.form.id === 'walkin';
+  if (keep && tab === 'fila') return;
+  app.innerHTML = head + body;
+}
+
+async function act(promise, okMsg) {
+  const { error } = await promise;
+  if (error) { toast('No se pudo guardar. Revisa tu conexión.'); console.error(error); return false; }
+  if (okMsg) toast(okMsg);
+  await refresh(); return true;
+}
+
+// ---------- Eventos ----------
+document.addEventListener('click', async e => {
+  const t = e.target.closest('[data-tab]'); if (t) { tab = t.dataset.tab; if (tab === 'clientas') clients = null; render(); return; }
+  const rm = e.target.closest('[data-rm]'); if (rm) { act(sb.from('tickets').update({ status: 'removed', finished_at: new Date().toISOString() }).eq('id', +rm.dataset.rm)); return; }
+  const rb = e.target.closest('[data-rmbank]'); if (rb) { act(sb.from('bank_accounts').delete().eq('id', +rb.dataset.rmbank), 'Cuenta quitada'); return; }
+  const ct = e.target.closest('[data-copytxt]'); if (ct) { copy(ct.dataset.copytxt, ct); return; }
+  const a = e.target.closest('[data-act]'); if (!a) return;
+  const k = a.dataset.act;
+  if (k === 'next') { a.disabled = true; act(sb.rpc('call_next')); }
+  else if (k === 'toggle') act(sb.from('settings').update({ is_open: !settings.is_open }).eq('id', 1), settings.is_open ? 'Fila cerrada' : 'Fila abierta');
+  else if (k === 'rmqr') act(sb.from('settings').update({ qr_url: null }).eq('id', 1), 'QR quitado');
+  else if (k === 'logout') { await sb.auth.signOut(); renderLogin(); }
+  else if (k === 'csv') {
+    const lines = [['Nombre', 'WhatsApp', 'Visitas', 'Última visita']].concat((clients || []).map(c => [c.name, c.phone, c.visits, c.last.slice(0, 10)]));
+    copy(lines.map(r => r.map(v => '"' + String(v).replace(/"/g, '""') + '"').join(',')).join('\n'), a);
+  }
+});
+
+document.addEventListener('submit', async e => {
+  e.preventDefault();
+  const f = e.target, d = new FormData(f);
+  if (f.id === 'login') {
+    const { error } = await sb.auth.signInWithPassword({ email: String(d.get('em')).trim(), password: String(d.get('pw')) });
+    if (error) { f.querySelector('#err').textContent = 'Correo o contraseña incorrectos.'; return; }
+    await refresh(); startPolling();
+  } else if (f.id === 'walkin') {
+    const nm = String(d.get('nm') || '').trim(); if (!nm) { toast('Escribe el nombre'); return; }
+    document.activeElement && document.activeElement.blur();
+    act(sb.rpc('add_walkin', { p_name: nm, p_service: d.get('sv'), p_phone: String(d.get('tel') || '') }), 'Anotada');
+  } else if (f.classList.contains('svc')) {
+    const m = parseInt(d.get('minutes'), 10);
+    if (!(m >= 5 && m <= 600)) { toast('Minutos entre 5 y 600'); return; }
+    act(sb.from('services').update({ label: String(d.get('label')).trim() || 'Servicio', minutes: m, available_until: d.get('until') || null, active: !!d.get('active') }).eq('id', f.dataset.id), 'Guardado');
+  } else if (f.id === 'newsvc') {
+    const label = String(d.get('label') || '').trim(), m = parseInt(d.get('minutes'), 10);
+    if (!label || !(m >= 5 && m <= 600)) { toast('Pon nombre y minutos (5–600)'); return; }
+    act(sb.from('services').insert({ id: 's' + Date.now().toString(36), label, minutes: m, sort: services.length + 1 }), 'Servicio agregado');
+  } else if (f.id === 'bank') {
+    const num = String(d.get('num') || '').trim(), holder = String(d.get('holder') || '').trim(), be = f.parentNode.querySelector('#berr');
+    if (!/^[0-9 -]{6,25}$/.test(num)) { be.textContent = 'Escribe un número de cuenta válido (solo números y guiones).'; return; }
+    if (!holder) { be.textContent = 'Escribe el nombre del titular.'; return; }
+    act(sb.from('bank_accounts').insert({ bank: d.get('bank'), account_type: d.get('type'), number: num, holder, sort: banks.length + 1 }), 'Cuenta agregada');
+  } else if (f.id === 'hours') {
+    act(sb.from('settings').update({ auto_close: !!d.get('auto'), close_time: d.get('ct') || '14:00' }).eq('id', 1), 'Guardado');
+  }
+});
+
+// Subir QR: se reduce a 600 px y se guarda en Supabase Storage
+document.addEventListener('change', e => {
+  if (e.target.id !== 'qrin' || !e.target.files[0]) return;
+  const fr = new FileReader();
+  fr.onload = () => {
+    const im = new Image();
+    im.onload = () => {
+      const k = Math.min(1, 600 / Math.max(im.width, im.height)), c = document.createElement('canvas');
+      c.width = Math.round(im.width * k); c.height = Math.round(im.height * k);
+      const x = c.getContext('2d'); x.fillStyle = '#fff'; x.fillRect(0, 0, c.width, c.height); x.drawImage(im, 0, 0, c.width, c.height);
+      c.toBlob(async blob => {
+        toast('Subiendo QR…');
+        const path = 'qr-pago-' + Date.now() + '.png';
+        const up = await sb.storage.from('publico').upload(path, blob, { contentType: 'image/png', upsert: true });
+        if (up.error) { toast('No se pudo subir el QR'); console.error(up.error); return; }
+        const url = sb.storage.from('publico').getPublicUrl(path).data.publicUrl;
+        act(sb.from('settings').update({ qr_url: url }).eq('id', 1), 'QR guardado');
+      }, 'image/png');
+    };
+    im.src = fr.result;
+  };
+  fr.readAsDataURL(e.target.files[0]);
+});
+
+(async () => {
+  if (!sb) { notConfigured(app); return; }
+  const { data } = await sb.auth.getSession();
+  if (!data.session) { renderLogin(); return; }
+  await refresh(); startPolling();
+})();
+}
+</script>
+</body>
+</html>

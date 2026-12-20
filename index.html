@@ -1,0 +1,144 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Toma tu turno · Steicy Trenzas</title>
+<meta name="theme-color" content="#140d11">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Pinyon+Script&family=Outfit:wght@400;600;700;800&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="assets/style.css">
+</head>
+<body>
+<main class="wrap" id="app" aria-live="polite"><p class="note">Cargando…</p></main>
+
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.119.2/dist/umd/supabase.js"></script>
+<script src="config.js"></script>
+<script src="assets/app.js"></script>
+<script>
+{
+const { sb, esc, pad, fmt, today, ampm, logoHTML, notConfigured, copy, errMsg } = window.F2;
+const app = document.getElementById('app');
+const TK = 'steicy-ticket';
+let settings = null, services = [], banks = [], timer = null;
+
+function getToken() { try { return localStorage.getItem(TK); } catch (_) { return null; } }
+function setToken(t) { try { t ? localStorage.setItem(TK, t) : localStorage.removeItem(TK); } catch (_) {} }
+
+async function loadBase() {
+  const [s, sv, b] = await Promise.all([
+    sb.from('settings').select('*').eq('id', 1).single(),
+    sb.from('services').select('*').eq('active', true).order('sort'),
+    sb.from('bank_accounts').select('*').order('sort').order('id')
+  ]);
+  settings = s.data; services = sv.data || []; banks = b.data || [];
+}
+
+function isClosed() {
+  if (!settings) return false;
+  if (!settings.is_open) return true;
+  if (settings.auto_close) {
+    const now = new Intl.DateTimeFormat('en-GB', { timeZone: 'America/Santo_Domingo', hour: '2-digit', minute: '2-digit', hour12: false }).format(new Date());
+    return now >= settings.close_time.slice(0, 5);
+  }
+  return false;
+}
+
+function payBlock() {
+  if (!banks.length && !(settings && settings.qr_url)) return '';
+  const qr = settings && settings.qr_url ? `<img class="qr" src="${esc(settings.qr_url)}" alt="QR de pago de Steicy Trenzas"><p class="small" style="text-align:center;margin:0">Escanéalo desde la app de tu banco</p>` : '';
+  const acc = banks.map(b => `<div class="bk"><div><div class="bk-n">${esc(b.bank)} · ${esc(b.account_type)}</div><div class="bk-num">${esc(b.number)}</div><div class="small">${esc(b.holder)}</div></div><button class="mini" data-copy="${esc(b.number)}">Copiar</button></div>`).join('');
+  return `<div class="box"><h3>¿Vas a pagar por transferencia?</h3>${qr}${acc}<p class="small" style="margin:10px 0 0">Enséñale el comprobante a Steicy cuando pases a la silla.</p></div>`;
+}
+
+function renderForm(msg) {
+  if (isClosed()) {
+    app.innerHTML = logoHTML() + `<h2>La fila está cerrada por hoy</h2><p class="note">Recibimos personas hasta las ${esc(ampm(settings.close_time))}. ¡Te esperamos mañana!</p>`;
+    return;
+  }
+  const d = today();
+  const opts = services.map(s => {
+    const off = s.available_until && d > s.available_until;
+    return `<label class="opt" ${off ? 'style="opacity:.45"' : ''}><input type="radio" name="sv" value="${esc(s.id)}" ${off ? 'disabled' : ''}><span>${esc(s.label)}${off ? ' <span class="small">(ya no disponible)</span>' : ''}</span><span class="d">~${fmt(s.minutes)}</span></label>`;
+  }).join('');
+  app.innerHTML = logoHTML() + `<form id="take" novalidate>
+    <h2>Toma tu turno</h2>
+    <p class="note">Recibimos hasta las ${esc(ampm(settings.close_time))}. Solo para personas que están en el local.</p>
+    <label class="f" for="nm">Tu nombre</label><input class="inp" id="nm" name="nm" autocomplete="given-name" maxlength="40" placeholder="Ej. Ana">
+    <label class="f" for="tel">WhatsApp (para avisarte)</label><input class="inp" id="tel" name="tel" type="tel" inputmode="tel" maxlength="20" placeholder="809-000-0000">
+    <label class="f">¿Qué te vas a hacer?</label><div class="opts">${opts}</div>
+    <label class="chk"><input type="checkbox" name="here"><span>Estoy en el local ahora mismo</span></label>
+    <button class="btn" type="submit">Tomar mi turno</button>
+    <p class="err" id="err">${esc(msg || '')}</p>
+  </form>`;
+}
+
+async function showTicket() {
+  const token = getToken();
+  if (!token) { renderForm(); return; }
+  const { data, error } = await sb.rpc('ticket_status', { p_token: token });
+  if (error) { if (!app.querySelector('#live')) app.innerHTML = logoHTML() + '<p class="note">Sin conexión. Reintentando…</p>'; return; }
+  const t = data && data[0];
+  if (!t) { setToken(null); renderForm(); return; }
+
+  if (t.status === 'serving') {
+    app.innerHTML = logoHTML() + `<div class="ticket now" id="live"><div class="num"><small>Turno</small><b>${pad(t.num)}</b></div><h2>¡Te toca, ${esc(t.name)}!</h2><p class="note">Pasa a la silla, Steicy te está esperando.</p>${payBlock()}</div>`;
+    if (!window._vib) { window._vib = 1; try { if (navigator.vibrate) navigator.vibrate([300, 150, 300]); } catch (_) {} }
+    return;
+  }
+  if (t.status !== 'waiting') {
+    stopPolling();
+    app.innerHTML = logoHTML() + `<div class="ticket"><h2>${t.status === 'done' ? '¡Gracias por elegirnos!' : 'Saliste de la fila'}</h2><p class="note">${t.status === 'done' ? 'Luce tu belleza, ' + esc(t.name) + '.' : 'Tu turno #' + pad(t.num) + ' ya no está activo.'}</p><button class="btn" data-act="new">Tomar un turno nuevo</button></div>`;
+    return;
+  }
+  app.innerHTML = logoHTML() + `<div class="ticket" id="live">
+    <div class="num"><small>Tu turno</small><b>${pad(t.num)}</b></div>
+    <h2>${esc(t.name)}, estás en la fila</h2>
+    <p class="note">${esc(t.service)}</p>
+    <div class="facts"><div><b>${t.ahead}</b><span>persona${t.ahead === 1 ? '' : 's'} delante</span></div><div><b>${t.wait_min <= 0 ? 'Ya casi' : '~' + fmt(t.wait_min)}</b><span>espera aprox.</span></div></div>
+    <p class="small">Esta pantalla se actualiza sola. Te avisaremos por WhatsApp cuando falten 2 personas.</p>
+    ${payBlock()}
+    <button class="btn ghost" data-act="leave">Ya no puedo esperar (salir de la fila)</button>
+  </div>`;
+}
+
+function startPolling() { stopPolling(); timer = setInterval(showTicket, 10000); }
+function stopPolling() { if (timer) clearInterval(timer); timer = null; }
+document.addEventListener('visibilitychange', () => { if (!document.hidden && getToken()) showTicket(); });
+
+document.addEventListener('submit', async e => {
+  if (e.target.id !== 'take') return;
+  e.preventDefault();
+  const f = e.target, d = new FormData(f), err = f.querySelector('#err'), btn = f.querySelector('button[type=submit]');
+  const nm = String(d.get('nm') || '').trim(), tel = String(d.get('tel') || '').trim(), sv = d.get('sv');
+  if (!nm) { err.textContent = 'Escribe tu nombre.'; return; }
+  if (!sv) { err.textContent = 'Elige qué te vas a hacer.'; return; }
+  if (!d.get('here')) { err.textContent = 'Los turnos son solo para personas que están en el local.'; return; }
+  btn.disabled = true; btn.textContent = 'Tomando tu turno…';
+  const { data, error } = await sb.rpc('take_ticket', { p_name: nm, p_phone: tel, p_service: sv });
+  if (error || !data || !data[0]) { btn.disabled = false; btn.textContent = 'Tomar mi turno'; err.textContent = F2.errMsg(error); return; }
+  setToken(data[0].token);
+  await showTicket(); startPolling();
+});
+
+document.addEventListener('click', async e => {
+  const c = e.target.closest('[data-copy]'); if (c) { copy(c.dataset.copy, c); return; }
+  const a = e.target.closest('[data-act]'); if (!a) return;
+  if (a.dataset.act === 'leave') {
+    a.disabled = true;
+    await sb.rpc('leave_ticket', { p_token: getToken() });
+    await showTicket();
+  } else if (a.dataset.act === 'new') {
+    setToken(null); await loadBase(); renderForm();
+  }
+});
+
+(async () => {
+  if (!sb) { notConfigured(app); return; }
+  try { await loadBase(); } catch (_) { app.innerHTML = logoHTML() + '<p class="note">Sin conexión. Recarga la página.</p>'; return; }
+  if (getToken()) { await showTicket(); startPolling(); } else renderForm();
+})();
+}
+</script>
+</body>
+</html>
